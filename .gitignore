@@ -1,2 +1,13 @@
 .env
+.env.*
+!.env.example
 runbook.md
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+uploads/
+.ruff_cache/
+
+.coverage
+htmlcov/

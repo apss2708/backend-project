@@ -2,6 +2,8 @@
 
 An asynchronous, production-grade backend pipeline for dirty financial transaction data. Upload a CSV → background worker cleans, validates, detects anomalies, enriches categories via LLM, and returns a structured narrative summary.
 
+Open **http://localhost:8000/dashboard** for the zero-build-step UI (upload, live progress, results, anomalies, CSV export). Improvements are tracked in [IMPROVEMENT_CHECKLIST.md](IMPROVEMENT_CHECKLIST.md).
+
 ---
 
 ## Architecture Diagram
@@ -64,7 +66,7 @@ tests/
   test_integration.py        # Integration tests (SQLite + mocked Celery)
 docker-compose.yml           # Full stack: db, redis, migration, api, worker
 .env.example                 # Environment variable template
-transactions.csv             # Sample dirty transaction dataset (96 rows)
+transactions.csv             # Sample dirty transaction dataset (95 rows)
 requirements.txt             # Python dependencies
 ```
 
@@ -83,13 +85,15 @@ cp .env.example .env
 `.env` values:
 
 ```bash
-DATABASE_URL=postgresql://postgres:postgres@db:5432/transactions_db
+DATABASE_URL=postgresql+psycopg://postgres:postgres@db:5432/transactions_db
 REDIS_URL=redis://redis:6379/0
 LLM_PROVIDER=gemini          # or: openai
 LLM_API_KEY=your_api_key_here
 LLM_MODEL=gemini-2.5-flash   # or: gpt-4o-mini
 UPLOAD_DIR=/workspace/uploads
 LOG_LEVEL=INFO
+# API_KEY=                  # optional: when set, /jobs requires header X-API-Key
+# CORS_ORIGINS=*            # comma-separated origins (dashboard works out of the box)
 ```
 
 ### 2. Start the full stack
@@ -140,22 +144,19 @@ docker compose run --rm migration alembic revision --autogenerate -m "describe_c
 
 ## Test
 
-Run the full test suite (unit + integration) inside the running API container:
+Run the full test suite (unit + integration) with the locked dev environment (the API image is prod-only and ships no pytest):
 
 ```bash
-docker compose exec api pytest
-```
-
-Or with verbose output:
-
-```bash
-docker compose exec api pytest -v
+uv sync --locked
+uv run python -m pytest -q
 ```
 
 Tests use an **in-memory SQLite database** and **mocked Celery tasks** — no external services required. The suite covers:
 
-- `test_unit.py` — CSV parser, cleaner, anomaly detector, summary builder
-- `test_integration.py` — Full upload → status → results lifecycle
+- `test_unit.py` — parser adapters (bank aliases, XLSX), cleaner quarantine/dedupe, per-currency anomalies, SUCCESS-only spend, LLM totals + rate limiting, FX conversion, JWT/passwords, webhook signing, storage, JSON logging
+- `test_integration.py` — upload → stages → results lifecycle, auth + ownership, presigned S3 flow, idempotent upload, rejected-rows + retry + delete, XLSX/PDF export, SSE events, webhooks, analytics, `/metrics`, stage-failure contracts
+
+Lint + tests (with a 75% coverage gate, currently ~77%) run in GitHub Actions (`.github/workflows/ci.yml`) via `uv sync --locked`, `ruff check .` and `pytest --cov=app`.
 
 ---
 
@@ -173,18 +174,21 @@ FastAPI automatically generates interactive API documentation:
 
 ## API Reference
 
-### POST `/jobs/upload` — Upload CSV
+### POST `/jobs/upload` — Upload CSV/XLSX
 
 ```bash
 curl -X POST "http://localhost:8000/jobs/upload" \
   -H "Content-Type: multipart/form-data" \
-  -F "file=@transactions.csv"
+  -F "file=@transactions.csv" \
+  -F "account_id=HDFC-XXXX1234"   # optional: fills statements without an account column
 ```
 
 **Validation rules:**
-- Content-Type must be `text/csv` or `application/vnd.ms-excel` (HTTP 415 otherwise)
-- File extension must be `.csv` (HTTP 400 otherwise)
-- File size must be ≤ 10 MB (HTTP 413 otherwise)
+- `.csv` (`text/csv`, `application/vnd.ms-excel`) or `.xlsx` (spreadsheet MIME) only (HTTP 415/400 otherwise; only the basename of the filename is used)
+- File size must be ≤ 10 MB (`MAX_UPLOAD_SIZE_MB`), enforced while streaming (HTTP 413 otherwise)
+- Empty files are rejected (HTTP 400)
+- Re-uploading identical bytes for the same owner returns the existing job (HTTP 200; failed jobs are requeued with 202)
+- Auth: `Authorization: Bearer <JWT>` (see `/auth/register`), or `X-API-Key` when `API_KEY` is configured; `REQUIRE_AUTH=true` makes a user token mandatory
 
 **Response `202`:**
 ```json
@@ -264,9 +268,17 @@ curl "http://localhost:8000/jobs/0b3aa954-1d94-420d-94f6-ef523292330b/results"
     "anomaly_count": 0,
     "narrative": "Spending patterns reveal contained shopping expenses with zero anomalies detected.",
     "risk_level": "low"
-  }
+  },
+  "row_count_rejected": 0,
+  "success_count": 1
 }
 ```
+
+`category_breakdown`, `currency_totals` and the summary totals count **SUCCESS transactions only** — FAILED/PENDING rows are attempts, not spend. Optional paging: `?limit=100&offset=200` (default returns all; aggregates always cover the whole job). Bad rows are quarantined instead of failing the job — see `row_count_rejected`.
+
+### GET `/jobs/{job_id}/results.csv` — Export CSV
+
+Downloads the cleaned transactions (raw + cleaned fields) as a CSV attachment. Completed jobs only.
 
 ---
 
@@ -274,8 +286,10 @@ curl "http://localhost:8000/jobs/0b3aa954-1d94-420d-94f6-ef523292330b/results"
 
 ```bash
 curl "http://localhost:8000/jobs"
-curl "http://localhost:8000/jobs?status=completed"
+curl "http://localhost:8000/jobs?status=completed&limit=50&offset=0"
 ```
+
+`limit` defaults to 50 (max 200). Each item includes `row_count_rejected`.
 
 **Response `200`:**
 ```json
@@ -284,8 +298,9 @@ curl "http://localhost:8000/jobs?status=completed"
     "job_id": "0b3aa954-1d94-420d-94f6-ef523292330b",
     "filename": "transactions.csv",
     "status": "completed",
-    "row_count_raw": 96,
-    "row_count_clean": 88,
+    "row_count_raw": 95,
+    "row_count_clean": 85,
+    "row_count_rejected": 0,
     "llm_failed_batches": 0,
     "created_at": "2026-06-21T22:12:14.453Z",
     "processing_started_at": "2026-06-21T22:12:14.456Z",
@@ -300,11 +315,11 @@ curl "http://localhost:8000/jobs?status=completed"
 
 | Stage | Service | Description |
 |-------|---------|-------------|
-| A | `csv_parser.py` | Pandas CSV ingestion; validates headers and rejects malformed files |
-| B | `cleaner.py` | Deduplication by `txn_id`; normalizes dates (7 formats), strips currency symbols, uppercases status |
-| C | `anomaly_detector.py` | Job-scoped median rules: flags amounts > 3× median and invalid dates |
-| D | `llm_service.py` | Batched LLM category enrichment (batch size 15) with retry + fallback to `"Other"` |
-| E | `llm_service.py` | Narrative summary generation with `risk_level` classification |
+| A | `csv_parser.py` | Pandas CSV ingestion as text (`utf-8-sig`); validates headers and rejects malformed files |
+| B | `cleaner.py` | Deduplication; multi-format date parsing, currency/amount cleanup (incl. `(1,234)` negatives), status mapping; **bad rows quarantined** (`row_count_rejected`), job fails only if no row survives |
+| C | `anomaly_detector.py` | Job-scoped **per-(account, currency)** median rules: flags amounts > 3× median and USD at domestic-only merchants |
+| D | `llm_service.py` | Batched LLM category enrichment (batch size 15) with retry + fallback to `"Other"` (Google `google-genai` SDK or OpenAI, both with timeouts) |
+| E | `llm_service.py` | Narrative + `risk_level` from the LLM; **all totals computed deterministically** (SUCCESS-only spend) |
 | F | `worker.py` | Persists all cleaned `Transaction` records and `JobSummary` to PostgreSQL |
 
 ---
@@ -313,7 +328,9 @@ curl "http://localhost:8000/jobs?status=completed"
 
 | Decision | Rationale |
 |----------|-----------|
-| **Celery idempotency guard** | `if job.status in ("completed", "processing"): return` — prevents Celery retries from re-processing jobs |
+| **Atomic job claim + stale reclaim** | Conditional `UPDATE … WHERE status=<seen>` claims a job once; a `processing` job older than `PROCESSING_TIMEOUT_SECONDS` (3600s) is reclaimable, so a crashed worker + `acks_late` redelivery can neither double-process nor strand the job |
+| **SUCCESS-only spend** | FAILED/PENDING rows never count toward spend totals (sample: ₹10,32,918.22 INR / $35,219.20 USD successful vs ₹13,39,923 / $74,185 all-status) |
+| **LLM numbers never persisted** | Summary totals/top merchants/anomaly count always come from computed metrics; the LLM supplies only narrative + risk_level |
 | **Redis for progress** | Lightweight polling without polling the database; keys expire in 24 hours |
 | **Job-scoped anomaly detection** | Median computed only on current job's rows — avoids cross-job contamination |
 | **Alembic-only migrations** | `Base.metadata.create_all` is never used; schema is versioned and reproducible |
@@ -323,14 +340,67 @@ curl "http://localhost:8000/jobs?status=completed"
 
 ## Scalability Notes
 
-1. **Worker saturation** — Increase concurrency with `--concurrency=N`; add a Celery rate limiter for LLM API calls
-2. **DB connection pools** — Add PgBouncer in front of PostgreSQL for connection multiplexing
-3. **Large CSV memory** — Switch `parse_and_validate_csv` to `pandas.read_csv(chunksize=5000)` for streaming ingestion
+1. **Worker saturation** — `CELERY_CONCURRENCY` (default 2); LLM calls are rate-limited (`LLM_MAX_REQUESTS_PER_MINUTE`) and classification batches run in parallel (`CLASSIFY_PARALLEL`, optional Celery-chord mode via `CLASSIFY_USE_CHORDS=true`)
+2. **DB connection pools** — PgBouncer via override: `docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d`
+3. **Large files** — Ingestion is whole-file Pandas (10 MB cap ≈ 150k rows; 100k-row local load test: ~13s, ~129 MB peak — see `scripts/load_test.py`). Chunked streaming ingestion is the next step if the cap grows.
 
 ---
 
+## Ops Endpoints
+
+- `GET /health` — liveness (process up)
+- `GET /health/ready` — DB + Redis reachable, else HTTP 503
+- `GET /metrics` — Prometheus exposition (HTTP series + DB-derived business gauges)
+- `GET /dashboard` — browser UI (auth, upload, SSE progress, results, jobs browser, exports)
+- Flower (Celery UI): `docker compose --profile monitoring up flower` → http://localhost:5555
+- Dead-letter worker: `docker compose --profile dlq up worker-dlq`
+
+## Auth & Ownership
+
+- `POST /auth/register` / `POST /auth/login` → Bearer JWT (`JWT_SECRET`, HS256). Set `REQUIRE_AUTH=true` to mandate tokens.
+- External OIDC: set `OIDC_JWKS_URL` (+ issuer/audience) to verify IdP tokens; first-seen subjects are auto-provisioned.
+- `API_KEY` remains as a shared service key (`X-API-Key`), unscoped.
+- With a user token, jobs are owned: other users' jobs return 404, not 403.
+- `GET /users/me/export` downloads your data; `DELETE /users/me` erases account + jobs + files (audit rows are anonymized, kept).
+
+## Pipeline Stages, Retry & Dead Letters
+
+The worker is split into replayable stage tasks (`ingest_and_clean → detect_anomalies_stage → classify_categories_stage → summarize_stage → finalize_stage`) with intermediate state persisted in Postgres.
+
+- `POST /jobs/{id}/retry` with `{"from_stage": "classification" | "summary" | "ingest"}` replays from that stage without re-paying for earlier LLM work.
+- Permanently failed jobs are dead-lettered to the `dlq` queue.
+- Retention: set `DATA_RETENTION_DAYS` > 0 for the daily purge (Celery beat).
+
+## Uploads: Formats, Idempotency, Object Storage
+
+- `.csv` and `.xlsx` uploads; bank-statement header aliasing (Description/Narration→merchant, Ref No→txn_id, Debit/Credit→amount synthesis, title-row skipping, unknown columns folded into notes). Per-upload account override via the `account_id` form field.
+- Idempotent uploads: re-uploading identical bytes for the same owner returns the existing job (200; failed jobs are requeued) instead of duplicating LLM spend.
+- S3-compatible storage: set `STORAGE_BACKEND=s3`, `S3_BUCKET`, optionally `S3_REGION`/`S3_ENDPOINT_URL` (works with AWS S3, GCS XML API, MinIO) and use `POST /jobs/presigned-upload` + `PUT` + `POST /jobs/{id}/complete-upload`.
+- Secrets: `docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d` with `DB_PASSWORD_FILE`/`DB_URL_FILE`.
+
+## Results, Exports, Analytics, Notifications
+
+- `GET /jobs/{id}/results` — SQL aggregates, `status_breakdown`, `fx` (base-currency total with live/cached/static rate source), optional paging.
+- `GET /jobs/{id}/results.csv|.xlsx|.pdf` — exports (PDF is a narrative/anomaly report).
+- `GET /jobs/{id}/rejected` — quarantined rows with reasons; `GET /jobs/{id}/audit` — audit trail.
+- `GET /jobs/{id}/events` — SSE progress stream.
+- `GET /analytics/overview`, `/analytics/accounts/{account_id}`, `/analytics/merchants?merchant=…` — cross-job spend, monthly trends, rolling medians.
+- `POST /webhooks` — HMAC-SHA256-signed `job.completed`/`job.failed` callbacks with persisted, retried deliveries (`GET /webhooks/deliveries`). Job failures also POST to `ALERT_WEBHOOK_URL` when set; completion/failure emails when SMTP is configured.
+- `DELETE /jobs/{id}` — erasure of a job, its rows and its source file.
+
+## Development
+
+Dependencies live in `pyproject.toml`, locked by `uv.lock` (`requirements.txt` is generated: `uv export --frozen --no-dev --format requirements-txt --no-hashes -o requirements.txt`).
+
+```bash
+uv sync --locked
+uv run ruff check .
+uv run python -m pytest -q --cov=app --cov-fail-under=75
+uv run python scripts/load_test.py 100000
+```
+
+Optional integrations are config-gated and fail-safe when unset: Sentry (`SENTRY_DSN`), OpenTelemetry (`OTEL_ENABLED=true` + `OTEL_EXPORTER_OTLP_ENDPOINT`), email (`EMAIL_NOTIFICATIONS_ENABLED` + SMTP settings).
+
 ## Future Improvements
 
-1. **Dead Letter Queues** — Route permanently failing jobs to a DLQ for audit and manual replay
-2. **Celery Chords** — Parallelize chunk-level processing across worker nodes, merge via chord callback
-3. **Optimistic Locking** — Prevent race conditions if concurrent tasks touch the same account's median
+All items initially tracked in [IMPROVEMENT_CHECKLIST.md](IMPROVEMENT_CHECKLIST.md) are implemented (external services — IdP, bucket, SMTP, collector — are operator-supplied via the documented settings). Natural next steps: chunked streaming ingestion for >10 MB files, Grafana dashboards/alert rules on top of `/metrics`, and PDF table extraction for bank statements.

@@ -1,0 +1,77 @@
+# Single dependency source of truth. Lock with `uv lock`; regenerate
+# requirements.txt with:
+#   uv export --frozen --no-dev --format requirements-txt --no-hashes -o requirements.txt
+[project]
+name = "backend-project"
+version = "1.1.0"
+description = "AI-Powered Transaction Processing Pipeline"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110.0,<1.0.0",
+    "uvicorn>=0.28.0,<1.0.0",
+    "pydantic>=2.6.0,<3.0.0",
+    "pydantic-settings>=2.2.0,<3.0.0",
+    "celery>=5.3.6,<6.0.0",
+    "redis>=5.0.3,<7.0.0",
+    "sqlalchemy>=2.0.28,<3.0.0",
+    "psycopg[binary]>=3.2.0,<4.0.0",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27.0,<1.0.0",
+    "google-genai>=1.0.0",
+    "openai>=1.14.1,<4.0.0",
+    "python-dotenv>=1.0.1",
+    "alembic>=1.13.1,<2.0.0",
+    "pandas>=2.2.0,<4.0.0",
+    # per-user JWT auth (local HS256 + optional OIDC JWKS verification)
+    "PyJWT[crypto]>=2.8.0,<3.0.0",
+    # S3-compatible object storage (also works with GCS XML API / MinIO)
+    "boto3>=1.34.0,<2.0.0",
+    # .xlsx upload/export
+    "openpyxl>=3.1.0,<4.0.0",
+    # PDF report export
+    "fpdf2>=2.8.0,<3.0.0",
+    # Prometheus metrics
+    "prometheus-client>=0.20.0,<1.0.0",
+    # Optional error reporting (enabled only when SENTRY_DSN is set)
+    "sentry-sdk>=2.0.0,<3.0.0",
+    # Optional OpenTelemetry tracing (enabled only when OTEL_ENABLED=true)
+    "opentelemetry-api>=1.24.0,<2.0.0",
+    "opentelemetry-sdk>=1.24.0,<2.0.0",
+    "opentelemetry-instrumentation-fastapi>=0.44b0",
+    "opentelemetry-exporter-otlp-proto-http>=1.24.0,<2.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.1.1",
+    "pytest-cov>=5.0.0",
+    "ruff>=0.5.0",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+# uv sync installs dependencies only; the app runs from source (PYTHONPATH=/workspace).
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+# Historical migration revisions are frozen once applied; never reformat them.
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Alembic env.py imports settings/models after `context.config` exists by design.
+"migrations/env.py" = ["E402"]

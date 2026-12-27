@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transaction Pipeline — Dashboard</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; color: #1a1a2e; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin-top: 1.5rem; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  .drop { border: 2px dashed #bbb; border-radius: 8px; padding: 2rem; text-align: center; color: #555; }
+  .drop.over { border-color: #2563eb; color: #2563eb; background: #eff6ff; }
+  button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: .5rem 1.1rem; cursor: pointer; margin-right: .4rem; }
+  button:disabled { background: #93c5fd; cursor: wait; }
+  button.secondary { background: #e5e7eb; color: #111827; }
+  button.danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+  progress { width: 100%; height: 1.1rem; }
+  table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid #eee; padding: .35rem .5rem; text-align: left; font-size: .92rem; }
+  .muted { color: #666; font-size: .9rem; } .err { color: #b91c1c; } .ok { color: #15803d; }
+  input, select { padding: .4rem; border: 1px solid #ccc; border-radius: 6px; }
+  .stats { display: flex; gap: 2rem; flex-wrap: wrap; }
+  .stat b { display: block; font-size: 1.2rem; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: end; margin: .5rem 0; }
+</style>
+</head>
+<body>
+<h1>AI-Powered Transaction Processing Pipeline</h1>
+<p class="muted">Upload a transaction CSV/XLSX — it is cleaned, checked for anomalies, categorized, and summarized in the background.</p>
+
+<div class="card" id="authCard">
+  <h2 style="margin-top:0">Account</h2>
+  <p class="muted" id="authStatus">Not signed in (open dev mode works if the server allows it).</p>
+  <div class="row">
+    <label>Email<br><input type="email" id="email" autocomplete="username" placeholder="you@example.com"></label>
+    <label>Password<br><input type="password" id="password" autocomplete="current-password"></label>
+    <button id="loginBtn" type="button">Log in</button>
+    <button id="registerBtn" type="button" class="secondary">Register</button>
+    <button id="logoutBtn" type="button" class="secondary" hidden>Log out</button>
+  </div>
+  <p class="muted">Or use a service API key:
+    <input type="password" id="apiKey" autocomplete="off" placeholder="X-API-Key (optional)">
+  </p>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Upload</h2>
+  <div class="drop" id="drop">Drag &amp; drop a .csv / .xlsx here, or
+    <input type="file" id="fileInput" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+  </div>
+  <div class="row">
+    <label>Account ID override (bank exports without one)<br><input type="text" id="accountId" placeholder="e.g. HDFC-XXXX1234"></label>
+    <button id="uploadBtn" disabled>Upload &amp; Process</button>
+  </div>
+  <p class="muted" id="fileName"></p>
+  <progress id="progress" max="100" value="0" hidden></progress>
+  <p id="statusText" class="muted"></p>
+  <p id="errorText" class="err"></p>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Your jobs</h2>
+  <div class="row">
+    <label>Status
+      <select id="jobStatusFilter">
+        <option value="">All</option><option>pending</option><option>pending_upload</option>
+        <option>processing</option><option>completed</option><option>failed</option>
+      </select>
+    </label>
+    <label>Search filename<br><input type="search" id="jobSearch" placeholder="transactions.csv"></label>
+    <button id="refreshJobsBtn" type="button" class="secondary">Refresh</button>
+  </div>
+  <table><thead><tr><th>File</th><th>Status</th><th>Rows (raw/clean/rejected)</th><th>Created</th><th></th></tr></thead><tbody id="jobsBody"></tbody></table>
+  <p class="muted" id="noJobs" hidden>No jobs yet.</p>
+</div>
+
+<div id="results" hidden>
+  <div class="card">
+    <div class="stats">
+      <div class="stat"><span class="muted">Spend INR (successful)</span><b id="inr">–</b></div>
+      <div class="stat"><span class="muted">Spend USD (successful)</span><b id="usd">–</b></div>
+      <div class="stat"><span class="muted" id="fxLabel">Spend (base currency)</span><b id="fxTotal">–</b></div>
+      <div class="stat"><span class="muted">Successful rows</span><b id="successCount">–</b></div>
+      <div class="stat"><span class="muted">Rejected rows</span><b id="rejectedCount">–</b></div>
+      <div class="stat"><span class="muted">Anomalies</span><b id="anomalyCount">–</b></div>
+      <div class="stat"><span class="muted">Risk</span><b id="risk">–</b></div>
+    </div>
+    <h2>Narrative</h2>
+    <p id="narrative"></p>
+    <p>
+      <button id="csvBtn" type="button" class="secondary">Download CSV</button>
+      <button id="xlsxBtn" type="button" class="secondary">Download XLSX</button>
+      <button id="pdfBtn" type="button" class="secondary">Download PDF report</button>
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Totals by status</h2>
+    <table><thead><tr><th>Status</th><th>Rows</th><th>INR total</th><th>USD total</th></tr></thead><tbody id="statusBody"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>Category breakdown (successful spend)</h2>
+    <table><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody id="catBody"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>Anomalies</h2>
+    <table><thead><tr><th>Merchant</th><th>Amount</th><th>Reason</th></tr></thead><tbody id="anomBody"></tbody></table>
+    <p class="muted" id="noAnomalies" hidden>No anomalies detected.</p>
+  </div>
+
+  <div class="card">
+    <h2>Rejected rows (data quality)</h2>
+    <table><thead><tr><th>Row</th><th>Reason</th><th>Txn ID</th><th>Merchant</th></tr></thead><tbody id="rejBody"></tbody></table>
+    <p class="muted" id="noRejected" hidden>Nothing was rejected — every row cleaned successfully.</p>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const els = {
+  drop: $("drop"), file: $("fileInput"), btn: $("uploadBtn"), name: $("fileName"),
+  progress: $("progress"), status: $("statusText"), error: $("errorText"),
+  results: $("results"), key: $("apiKey"), account: $("accountId"),
+  email: $("email"), password: $("password"), authStatus: $("authStatus"), logout: $("logoutBtn")
+};
+let selectedFile = null;
+let currentJobId = null;
+
+function authHeaders() {
+  const h = {};
+  const token = localStorage.getItem("pipeline_token");
+  if (token) h["Authorization"] = "Bearer " + token;
+  else {
+    const k = els.key.value.trim();
+    if (k) h["X-API-Key"] = k;
+  }
+  return h;
+}
+function setError(msg) { els.error.textContent = msg || ""; }
+function fmt(n) { return Number(n ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function cell(text) { const td = document.createElement("td"); td.textContent = text ?? ""; return td; }
+function fillTable(tbody, rows) {
+  tbody.textContent = "";
+  rows.forEach(r => { const tr = document.createElement("tr"); r.forEach(v => tr.appendChild(cell(v))); tbody.appendChild(tr); });
+}
+
+function setFile(f) {
+  selectedFile = f || null;
+  els.btn.disabled = !selectedFile;
+  els.name.textContent = selectedFile ? selectedFile.name : "";
+  setError("");
+}
+els.file.addEventListener("change", e => setFile(e.target.files[0] || null));
+["dragover", "dragenter"].forEach(ev => els.drop.addEventListener(ev, e => { e.preventDefault(); els.drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => els.drop.addEventListener(ev, e => { e.preventDefault(); els.drop.classList.remove("over"); }));
+els.drop.addEventListener("drop", e => setFile(e.dataTransfer.files[0] || null));
+
+async function authCall(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (HTTP ${res.status})`);
+  localStorage.setItem("pipeline_token", data.access_token);
+  refreshAuthState();
+}
+$("loginBtn").addEventListener("click", () => authCall("/auth/login", { email: els.email.value.trim(), password: els.password.value }).catch(e => setError(e.message)));
+$("registerBtn").addEventListener("click", () => authCall("/auth/register", { email: els.email.value.trim(), password: els.password.value }).catch(e => setError(e.message)));
+els.logout.addEventListener("click", () => { localStorage.removeItem("pipeline_token"); refreshAuthState(); });
+
+async function refreshAuthState() {
+  const token = localStorage.getItem("pipeline_token");
+  els.logout.hidden = !token;
+  if (!token) { els.authStatus.textContent = "Not signed in (open dev mode works if the server allows it)."; return; }
+  try {
+    const res = await fetch("/auth/me", { headers: authHeaders() });
+    if (!res.ok) throw new Error("bad token");
+    const me = await res.json();
+    els.authStatus.textContent = "Signed in as " + me.email;
+    els.authStatus.className = "ok";
+  } catch { els.authStatus.textContent = "Stored token is invalid — log in again."; }
+}
+
+async function loadJobs() {
+  const params = new URLSearchParams();
+  const st = $("jobStatusFilter").value; if (st) params.set("status", st);
+  const q = $("jobSearch").value.trim(); if (q) params.set("search", q);
+  params.set("limit", "50");
+  try {
+    const res = await fetch("/jobs?" + params.toString(), { headers: authHeaders() });
+    if (!res.ok) throw new Error(`Could not list jobs (HTTP ${res.status})`);
+    const jobs = await res.json();
+    const body = $("jobsBody");
+    body.textContent = "";
+    $("noJobs").hidden = jobs.length > 0;
+    jobs.forEach(j => {
+      const tr = document.createElement("tr");
+      tr.appendChild(cell(j.filename));
+      tr.appendChild(cell(j.status + (j.stage ? ` (${j.stage})` : "")));
+      tr.appendChild(cell(`${j.row_count_raw ?? "–"} / ${j.row_count_clean ?? "–"} / ${j.row_count_rejected ?? 0}`));
+      tr.appendChild(cell(j.created_at ? new Date(j.created_at).toLocaleString() : ""));
+      const actions = document.createElement("td");
+      const load = document.createElement("button"); load.type = "button"; load.textContent = "Load";
+      load.addEventListener("click", () => { currentJobId = j.job_id; loadResults(j.job_id); });
+      const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete"; del.className = "danger";
+      del.addEventListener("click", async () => {
+        if (!confirm("Delete this job and its data?")) return;
+        const r = await fetch(`/jobs/${j.job_id}`, { method: "DELETE", headers: authHeaders() });
+        if (r.ok || r.status === 204) loadJobs(); else setError(`Delete failed (HTTP ${r.status})`);
+      });
+      actions.append(load, del);
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    });
+  } catch (e) { setError(e.message); }
+}
+$("refreshJobsBtn").addEventListener("click", loadJobs);
+$("jobStatusFilter").addEventListener("change", loadJobs);
+$("jobSearch").addEventListener("input", loadJobs);
+
+function downloadBlob(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+async function downloadExport(suffix, filename) {
+  if (!currentJobId) return;
+  const res = await fetch(`/jobs/${currentJobId}/results.${suffix}`, { headers: authHeaders() });
+  if (!res.ok) { setError(`Export failed (HTTP ${res.status})`); return; }
+  downloadBlob(await res.blob(), filename);
+}
+$("csvBtn").addEventListener("click", () => downloadExport("csv", `job-${currentJobId}-transactions.csv`));
+$("xlsxBtn").addEventListener("click", () => downloadExport("xlsx", `job-${currentJobId}-transactions.xlsx`));
+$("pdfBtn").addEventListener("click", () => downloadExport("pdf", `job-${currentJobId}-report.pdf`));
+
+async function loadResults(jobId) {
+  currentJobId = jobId;
+  const [res, rejRes] = await Promise.all([
+    fetch(`/jobs/${jobId}/results`, { headers: authHeaders() }),
+    fetch(`/jobs/${jobId}/rejected?limit=20`, { headers: authHeaders() })
+  ]);
+  if (!res.ok) { setError(`Could not load results (HTTP ${res.status}) — job may still be processing or failed.`); return; }
+  const r = await res.json();
+  els.results.hidden = false;
+  $("inr").textContent = fmt(r.currency_totals?.INR);
+  $("usd").textContent = fmt(r.currency_totals?.USD);
+  const fx = r.fx || {};
+  $("fxLabel").textContent = `Spend in ${fx.base_currency || "base"} (FX ${fx.source || ""})`;
+  $("fxTotal").textContent = fx.total_spend_base != null ? fmt(fx.total_spend_base) : "–";
+  $("successCount").textContent = r.success_count;
+  $("rejectedCount").textContent = r.row_count_rejected;
+  $("anomalyCount").textContent = r.anomalies.length;
+  $("risk").textContent = r.summary?.risk_level ?? "–";
+  $("narrative").textContent = r.summary?.narrative ?? "";
+  fillTable($("statusBody"), (r.status_breakdown || []).map(s => [s.status, s.count, fmt(s.total_inr), fmt(s.total_usd)]));
+  fillTable($("catBody"), Object.entries(r.category_breakdown || {}).map(([k, v]) => [k, fmt(v)]));
+  fillTable($("anomBody"), r.anomalies.map(a => [a.merchant, `${a.amount} ${a.currency}`, a.anomaly_reason]));
+  $("noAnomalies").hidden = r.anomalies.length > 0;
+  const rejected = rejRes.ok ? await rejRes.json() : [];
+  fillTable($("rejBody"), rejected.map(x => [x.row_index, x.reason, x.raw_data?.txn_id || "", x.raw_data?.merchant || ""]));
+  $("noRejected").hidden = rejected.length > 0;
+  els.status.textContent = "Done.";
+  els.btn.disabled = false;
+  loadJobs();
+}
+
+async function pollFallback(jobId) {
+  for (;;) {
+    const res = await fetch(`/jobs/${jobId}/status`, { headers: authHeaders() });
+    if (!res.ok) throw new Error(`Status check failed (HTTP ${res.status})`);
+    const s = await res.json();
+    els.progress.hidden = false;
+    els.progress.value = s.progress.percent ?? 0;
+    els.status.textContent = `Stage: ${s.progress.stage} (${s.progress.completed}/${s.progress.total})`;
+    if (s.status === "completed") { await loadResults(jobId); return; }
+    if (s.status === "failed") { setError(`Processing failed: ${s.error_message || "unknown error"}`); els.btn.disabled = false; return; }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+async function streamProgress(jobId) {
+  try {
+    const res = await fetch(`/jobs/${jobId}/events`, { headers: authHeaders() });
+    if (!res.ok || !res.body) throw new Error("stream unavailable");
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf("\n\n")) >= 0) {
+        const chunk = buffer.slice(0, idx); buffer = buffer.slice(idx + 2);
+        const dataLine = chunk.split("\n").find(l => l.startsWith("data:"));
+        if (!dataLine) continue;
+        let data; try { data = JSON.parse(dataLine.slice(5).trim()); } catch { continue; }
+        if (data.progress) {
+          els.progress.hidden = false;
+          els.progress.value = data.progress.percent ?? 0;
+          els.status.textContent = `Stage: ${data.progress.stage} (${data.progress.completed}/${data.progress.total})`;
+        }
+        if (chunk.startsWith("event: done")) {
+          if (data.status === "completed") await loadResults(jobId);
+          else if (data.status === "failed") { setError(`Processing failed: ${data.error_message || "unknown error"}`); els.btn.disabled = false; }
+          return;
+        }
+      }
+    }
+    await pollFallback(jobId);
+  } catch { await pollFallback(jobId); }
+}
+
+els.btn.addEventListener("click", async () => {
+  if (!selectedFile) return;
+  setError(""); els.btn.disabled = true; els.results.hidden = true;
+  const form = new FormData();
+  form.append("file", selectedFile);
+  const acct = els.account.value.trim();
+  if (acct) form.append("account_id", acct);
+  try {
+    const res = await fetch("/jobs/upload", { method: "POST", headers: authHeaders(), body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Upload failed (HTTP ${res.status})`);
+    currentJobId = data.job_id;
+    els.status.textContent = `Job ${data.job_id} queued…`;
+    els.progress.hidden = false; els.progress.value = 0;
+    await streamProgress(data.job_id);
+    loadJobs();
+  } catch (err) { setError(err.message); els.btn.disabled = false; }
+});
+
+refreshAuthState();
+loadJobs();
+</script>
+</body>
+</html>

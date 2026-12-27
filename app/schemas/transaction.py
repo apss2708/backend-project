@@ -1,12 +1,15 @@
-from pydantic import BaseModel, ConfigDict
-from typing import Optional
+from datetime import date as dt_date
 from decimal import Decimal
+from typing import Optional
 from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
 
 class TransactionBase(BaseModel):
     txn_id: Optional[str] = None
     raw_date: Optional[str] = None
-    date: Optional[str] = None
+    date: Optional[dt_date] = None
     merchant: Optional[str] = None
     raw_amount: Optional[str] = None
     amount: Optional[Decimal] = None

@@ -1,0 +1,41 @@
+# PgBouncer override (use when worker concurrency grows):
+#   docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d
+# Pin the pgbouncer image digest in real deployments.
+services:
+  pgbouncer:
+    image: bitnami/pgbouncer:latest
+    container_name: pipeline_pgbouncer
+    restart: always
+    environment:
+      POSTGRESQL_HOST: db
+      POSTGRESQL_PORT: "5432"
+      POSTGRESQL_USERNAME: ${POSTGRES_USER:-postgres}
+      POSTGRESQL_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRESQL_DATABASE: ${POSTGRES_DB:-transactions_db}
+      PGBOUNCER_POOL_MODE: transaction
+      PGBOUNCER_MAX_CLIENT_CONN: "200"
+      PGBOUNCER_DEFAULT_POOL_SIZE: "20"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  migration:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/${POSTGRES_DB:-transactions_db}
+    depends_on:
+      pgbouncer:
+        condition: service_started
+
+  api:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/${POSTGRES_DB:-transactions_db}
+    depends_on:
+      pgbouncer:
+        condition: service_started
+
+  worker:
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/${POSTGRES_DB:-transactions_db}
+    depends_on:
+      pgbouncer:
+        condition: service_started

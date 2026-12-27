@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Powered Transaction Processing Pipeline</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; color: #111827; background: #f8fafc; }
+  header { background: #111827; color: #fff; padding: 3.5rem 1.5rem; }
+  header h1 { margin: 0 0 .5rem; font-size: 2rem; }
+  header p { margin: 0; color: #cbd5e1; max-width: 720px; }
+  main { max-width: 960px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 1.25rem; }
+  .card h3 { margin-top: 0; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: #111827; color: #e5e7eb; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  td, th { border: 1px solid #e5e7eb; padding: .5rem .75rem; text-align: left; font-size: .92rem; }
+  a { color: #2563eb; }
+  .badge { display: inline-block; background: #1d4ed8; color: #fff; border-radius: 999px; padding: .15rem .6rem; font-size: .78rem; margin-right: .4rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI-Powered Transaction Processing Pipeline</h1>
+  <p>An asynchronous, production-grade backend for dirty financial transaction data.
+  Upload a CSV/XLSX &rarr; a Celery worker cleans and validates it, quarantines bad rows,
+  detects anomalies, enriches categories with an LLM, and returns a structured narrative summary.</p>
+</header>
+<main>
+  <p><span class="badge">FastAPI</span><span class="badge">Celery</span><span class="badge">PostgreSQL</span><span class="badge">Redis</span><span class="badge">Gemini / OpenAI</span></p>
+
+  <h2>Highlights</h2>
+  <div class="grid">
+    <div class="card"><h3>Trustworthy numbers</h3><p>Spend counts successful transactions only; totals are computed deterministically — the LLM supplies narrative and risk level, never the money math.</p></div>
+    <div class="card"><h3>Dirty-data ready</h3><p>Bank-statement header adapters (Debit/Credit synthesis, title rows), multi-format dates, accounting negatives, per-row quarantine with reasons.</p></div>
+    <div class="card"><h3>Replayable pipeline</h3><p>Stage tasks persist intermediate state, so a failed LLM stage retries without re-cleaning or re-paying for earlier work. Dead-letter queue included.</p></div>
+    <div class="card"><h3>Production surface</h3><p>Per-user JWT/OIDC auth with job ownership, audit log, rate limiting, idempotent uploads, S3 presigned uploads, Prometheus metrics, SSE progress.</p></div>
+  </div>
+
+  <h2>Quick start</h2>
+  <pre>git clone https://github.com/apss2708/backend-project.git
+cd backend-project
+cp .env.example .env   # set LLM_API_KEY
+docker compose up --build
+# Dashboard: http://localhost:8000/dashboard
+# API docs:  http://localhost:8000/docs</pre>
+
+  <h2>API at a glance</h2>
+  <table>
+    <tr><th>Endpoint</th><th>Purpose</th></tr>
+    <tr><td><code>POST /jobs/upload</code></td><td>Upload CSV/XLSX (idempotent by file hash)</td></tr>
+    <tr><td><code>GET /jobs/{id}/status</code> · <code>GET /jobs/{id}/events</code></td><td>Poll or stream (SSE) progress</td></tr>
+    <tr><td><code>GET /jobs/{id}/results</code></td><td>Cleaned rows, anomalies, SUCCESS-only aggregates, FX totals</td></tr>
+    <tr><td><code>GET /jobs/{id}/results.csv|.xlsx|.pdf</code></td><td>Exports</td></tr>
+    <tr><td><code>GET /jobs/{id}/rejected</code></td><td>Quarantined rows with reasons</td></tr>
+    <tr><td><code>POST /jobs/{id}/retry</code></td><td>Replay from ingest / classification / summary</td></tr>
+    <tr><td><code>GET /analytics/overview</code></td><td>Cross-job spend, trends, top categories</td></tr>
+    <tr><td><code>POST /webhooks</code></td><td>HMAC-signed completion/failure callbacks</td></tr>
+    <tr><td><code>GET /metrics</code> · <code>GET /health/ready</code></td><td>Prometheus metrics, readiness probe</td></tr>
+  </table>
+
+  <p style="margin-top:2rem">Source, full documentation and the improvement checklist:
+  <a href="https://github.com/apss2708/backend-project">github.com/apss2708/backend-project</a></p>
+</main>
+</body>
+</html>
