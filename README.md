@@ -1,8 +1,21 @@
 # AI-Powered Transaction Processing Pipeline
 
+[![CI](https://github.com/apss2708/backend-project/actions/workflows/ci.yml/badge.svg)](https://github.com/apss2708/backend-project/actions/workflows/ci.yml)
+[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-live-brightgreen)](https://apss2708.github.io/backend-project/)
+
 An asynchronous, production-grade backend pipeline for dirty financial transaction data. Upload a CSV → background worker cleans, validates, detects anomalies, enriches categories via LLM, and returns a structured narrative summary.
 
-Open **http://localhost:8000/dashboard** for the zero-build-step UI (upload, live progress, results, anomalies, CSV export). Improvements are tracked in [IMPROVEMENT_CHECKLIST.md](IMPROVEMENT_CHECKLIST.md).
+## 🔗 Links
+
+| | Link |
+|---|---|
+| 🌐 **Live project page (GitHub Pages)** | [https://apss2708.github.io/backend-project/](https://apss2708.github.io/backend-project/) |
+| 📦 **Source repository** | [https://github.com/apss2708/backend-project](https://github.com/apss2708/backend-project) |
+| ⚙️ **CI (GitHub Actions)** | [https://github.com/apss2708/backend-project/actions/workflows/ci.yml](https://github.com/apss2708/backend-project/actions/workflows/ci.yml) |
+| 🖥️ **Local dashboard** (after `docker compose up --build`) | [http://localhost:8000/dashboard](http://localhost:8000/dashboard) |
+| 📖 **Local API docs (Swagger)** | [http://localhost:8000/docs](http://localhost:8000/docs) |
+
+> **Note:** GitHub Pages hosts the static project landing page above. The FastAPI/Celery backend runs locally via Docker (`http://localhost:8000`) — see [Setup](#setup).
 
 ---
 
@@ -403,4 +416,4 @@ Optional integrations are config-gated and fail-safe when unset: Sentry (`SENTRY
 
 ## Future Improvements
 
-All items initially tracked in [IMPROVEMENT_CHECKLIST.md](IMPROVEMENT_CHECKLIST.md) are implemented (external services — IdP, bucket, SMTP, collector — are operator-supplied via the documented settings). Natural next steps: chunked streaming ingestion for >10 MB files, Grafana dashboards/alert rules on top of `/metrics`, and PDF table extraction for bank statements.
+External services (IdP, bucket, SMTP, collector) are operator-supplied via the documented settings. Natural next steps: chunked streaming ingestion for >10 MB files, Grafana dashboards/alert rules on top of `/metrics`, and PDF table extraction for bank statements.
