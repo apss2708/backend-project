@@ -12,8 +12,8 @@ from app.core.enums import RiskLevel
 
 logger = logging.getLogger("app.services.llm")
 
-# google-generativeai was archived by Google on 2025-12-16 (support ended
-# 2025-11-30). The supported SDK is the unified google-genai package.
+# Use the unified google-genai SDK; the legacy google-generativeai package
+# is archived and end-of-life.
 try:
     from google import genai
     from google.genai import types as genai_types
@@ -88,8 +88,7 @@ def _backoff(attempt: int) -> None:
 
 
 def call_llm(prompt: str, json_response: bool = True, gemini_fallback: bool = False) -> str:
-    """Call the configured provider. ``gemini_fallback`` is kept for signature
-    compatibility; the old fallback to the retired gemini-1.5 line was removed."""
+    """Call the configured LLM provider and return the response text."""
     provider = settings.LLM_PROVIDER.lower()
     api_key = settings.LLM_API_KEY
 
@@ -192,8 +191,7 @@ Do not include any explanation or markdown formatting other than the JSON block.
                 if idx not in class_map:
                     missing += 1
                 item["llm_category"] = class_map.get(idx, "Other")
-                # The same raw blob was previously stored on every row of the
-                # batch; cap it so audit text does not bloat the table.
+                # Cap the stored raw response so audit text does not bloat the table.
                 item["llm_raw_response"] = raw_response[:MAX_STORED_RAW_RESPONSE]
                 item["llm_failed"] = False
             if missing:
@@ -231,8 +229,8 @@ def validate_summary_json(data: Dict[str, Any]) -> bool:
 def generate_narrative_summary(metrics: Dict[str, Any]) -> Dict[str, Any]:
     """Narrative from the LLM; every number from deterministic metrics.
 
-    Previously the LLM's self-reported totals were persisted as the canonical
-    JobSummary, so a hallucinating model could silently corrupt spend figures.
+    Trust boundary: the LLM's self-reported totals are never persisted as
+    canonical figures, so a hallucinating model cannot corrupt spend numbers.
     """
     fallback_result = {
         "total_spend_inr": metrics["total_spend_inr"],

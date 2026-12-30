@@ -7,10 +7,9 @@ def compile_job_metrics(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Aggregate job metrics.
 
     Spend semantics (deliberate): only SUCCESS transactions count as spend.
-    FAILED/PENDING rows are attempts, not money moved, and counting them
-    previously inflated reported spend by ~25% on the sample dataset.
-    Negative SUCCESS amounts (refunds/credits) net against spend, which is
-    the standard "net spend" reading.
+    FAILED/PENDING rows are attempts, not money moved, so counting them
+    would inflate reported spend. Negative SUCCESS amounts (refunds/credits)
+    net against spend, which is the standard "net spend" reading.
     """
     total_count = len(records)
     successful = [r for r in records if r.get("status") == "SUCCESS"]

@@ -58,9 +58,9 @@ class RejectedRecord:
 class CleaningOutcome:
     """Result of cleaning a batch: good rows plus quarantined rows.
 
-    A single dirty row must not fail a 10k-row job (the old behaviour), so
-    rejected rows come back with their reason and source row number for
-    persistence in the data-quality report instead of raising.
+    A single dirty row must not fail a 10k-row job, so rejected rows come
+    back with their reason and source row number for persistence in the
+    data-quality report instead of raising.
     """
     cleaned: List[Dict[str, Any]] = field(default_factory=list)
     rejected: List[RejectedRecord] = field(default_factory=list)

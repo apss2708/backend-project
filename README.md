@@ -355,7 +355,7 @@ curl "http://localhost:8000/jobs?status=completed&limit=50&offset=0"
 
 1. **Worker saturation** — `CELERY_CONCURRENCY` (default 2); LLM calls are rate-limited (`LLM_MAX_REQUESTS_PER_MINUTE`) and classification batches run in parallel (`CLASSIFY_PARALLEL`, optional Celery-chord mode via `CLASSIFY_USE_CHORDS=true`)
 2. **DB connection pools** — PgBouncer via override: `docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d`
-3. **Large files** — Ingestion is whole-file Pandas (10 MB cap ≈ 150k rows; 100k-row local load test: ~13s, ~129 MB peak — see `scripts/load_test.py`). Chunked streaming ingestion is the next step if the cap grows.
+3. **Large files** — Ingestion is whole-file Pandas (10 MB cap ≈ 150k rows; 100k-row local load test: ~13s, ~129 MB peak — see `scripts/load_test.py`).
 
 ---
 
@@ -412,8 +412,4 @@ uv run python -m pytest -q --cov=app --cov-fail-under=75
 uv run python scripts/load_test.py 100000
 ```
 
-Optional integrations are config-gated and fail-safe when unset: Sentry (`SENTRY_DSN`), OpenTelemetry (`OTEL_ENABLED=true` + `OTEL_EXPORTER_OTLP_ENDPOINT`), email (`EMAIL_NOTIFICATIONS_ENABLED` + SMTP settings).
-
-## Future Improvements
-
-External services (IdP, bucket, SMTP, collector) are operator-supplied via the documented settings. Natural next steps: chunked streaming ingestion for >10 MB files, Grafana dashboards/alert rules on top of `/metrics`, and PDF table extraction for bank statements.
+Optional integrations are config-gated and fail-safe when unset: Sentry (`SENTRY_DSN`), OpenTelemetry (`OTEL_ENABLED=true` + `OTEL_EXPORTER_OTLP_ENDPOINT`), email (`EMAIL_NOTIFICATIONS_ENABLED` + SMTP settings). External services (identity provider, object bucket, SMTP server, telemetry collector) are supplied by the operator through these settings.

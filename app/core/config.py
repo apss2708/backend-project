@@ -7,8 +7,8 @@ def normalize_database_url(url: str) -> str:
     """Pin the psycopg3 driver explicitly.
 
     A bare ``postgresql://`` URL means different drivers across SQLAlchemy
-    versions (psycopg2 in 2.0, psycopg3 in 2.1+), which broke fresh installs.
-    Rewriting it makes the driver choice explicit and version-independent.
+    versions (psycopg2 in 2.0, psycopg3 in 2.1+). Rewriting it makes the
+    driver choice explicit and version-independent.
     """
     if url.startswith("postgresql://"):
         return "postgresql+psycopg://" + url[len("postgresql://"):]

@@ -16,12 +16,8 @@ _STANDARD_RECORD_ATTRS = {
 
 
 class JsonFormatter(logging.Formatter):
-    """Structured JSON logs: standard fields plus caller-supplied ``extra``.
-
-    The previous plain-text formatter silently dropped ``extra`` fields such
-    as ``job_id``/``stage``, so the "structured logging" in the worker docs
-    never actually appeared in output.
-    """
+    """Structured JSON logs: standard fields plus caller-supplied ``extra``
+    fields (such as ``job_id``/``stage``) emitted under their own keys."""
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
